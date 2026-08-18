@@ -63,7 +63,18 @@ FINGER_JOINTS = {
     'pinky_mcp': (0, 17, 18), 'pinky_pip': (17, 18, 19), 'pinky_dip': (18, 19, 20),
 }
 
+# Finger connections (drawn thin) vs palm connections (drawn thick/bright, per request)
+FINGER_LINES = [
+    (0,1),(1,2),(2,3),(3,4),
+    (0,5),(5,6),(6,7),(7,8),
+    (0,9),(9,10),(10,11),(11,12),
+    (0,13),(13,14),(14,15),(15,16),
+    (0,17),(17,18),(18,19),(19,20),
+]
+PALM_LINES = [(5,9),(9,13),(13,17),(0,5),(0,17)]
+
 WINDOW_NAME = "DexHand Teleop"
+DOT_RADIUS = 7  # bigger landmark dots
 
 def calculate_angle_3d(a, b, c):
     a, b, c = np.array(a), np.array(b), np.array(c)
@@ -73,6 +84,14 @@ def calculate_angle_3d(a, b, c):
         return 180.0
     cos_angle = np.dot(v1, v2) / (norm1 * norm2)
     return np.degrees(np.arccos(np.clip(cos_angle, -1.0, 1.0)))
+
+def draw_skeleton(frame, points_px):
+    for start, end in FINGER_LINES:
+        cv2.line(frame, points_px[start], points_px[end], (0, 200, 0), 2)
+    for start, end in PALM_LINES:
+        cv2.line(frame, points_px[start], points_px[end], (0, 255, 255), 3)  # bright, thicker palm lines
+    for x, y in points_px:
+        cv2.circle(frame, (x, y), DOT_RADIUS, (0, 0, 255), -1)
 
 def run_calibration(cap, detector, seconds=4, prompt="Hold pose..."):
     print(f"---> Calibration: {prompt} ({seconds}s)")
@@ -96,9 +115,11 @@ def run_calibration(cap, detector, seconds=4, prompt="Hold pose..."):
 
         result = detector.detect_for_video(mp_image, current_timestamp)
 
+        h, w, _ = frame.shape
         if result.hand_landmarks:
-            # Extract 3D normalized coordinates (x, y, z)
             points_3d = [(lm.x, lm.y, lm.z) for lm in result.hand_landmarks[0]]
+            points_px = [(int(lm.x * w), int(lm.y * h)) for lm in result.hand_landmarks[0]]
+            draw_skeleton(frame, points_px)
             for name, (a, b, c) in FINGER_JOINTS.items():
                 samples[name].append(calculate_angle_3d(points_3d[a], points_3d[b], points_3d[c]))
 
@@ -139,11 +160,10 @@ for name in FINGER_JOINTS:
 
 filters = {name: OneEuroFilter() for name in FINGER_JOINTS}
 last_timestamp = 0
-prev_angles = {}
 
 last_valid_joints = {
     'index_yaw': 0.0, 'middle_yaw': 0.0, 'ring_yaw': 0.0, 'pinky_yaw': 0.0,
-    'thumb_yaw': 0.0, 'thumb_roll': 0.0, 'wrist_yaw': 0.0, 
+    'thumb_yaw': 0.0, 'thumb_roll': 0.0, 'wrist_yaw': 0.0,
     'wrist_pitch_lower': 0.0, 'wrist_pitch_upper': 0.0,
     'index_pitch': 0.0, 'index_knuckle': 0.0, 'index_tip': 0.0,
     'middle_pitch': 0.0, 'middle_knuckle': 0.0, 'middle_tip': 0.0,
@@ -171,12 +191,14 @@ while cap.isOpened():
 
     result = detector.detect_for_video(mp_image, current_timestamp)
 
+    h, w, _ = frame.shape
     if result.hand_landmarks:
-        # 3D points prevent 2D projection collapse
         points_3d = [(lm.x, lm.y, lm.z) for lm in result.hand_landmarks[0]]
+        points_px = [(int(lm.x * w), int(lm.y * h)) for lm in result.hand_landmarks[0]]
+        draw_skeleton(frame, points_px)
+
         now = time.time()
         angles_filtered = {}
-        
         for name, (a_idx, b_idx, c_idx) in FINGER_JOINTS.items():
             raw = calculate_angle_3d(points_3d[a_idx], points_3d[b_idx], points_3d[c_idx])
             lo, hi = calib[name]
@@ -186,17 +208,17 @@ while cap.isOpened():
         MAX_RAD = 1.4
         target_joint_angles = {
             'index_yaw': 0.0, 'middle_yaw': 0.0, 'ring_yaw': 0.0, 'pinky_yaw': 0.0,
-            'thumb_yaw': 0.0, 'thumb_roll': 0.0, 'wrist_yaw': 0.0, 
+            'thumb_yaw': 0.0, 'thumb_roll': 0.0, 'wrist_yaw': 0.0,
             'wrist_pitch_lower': 0.0, 'wrist_pitch_upper': 0.0,
 
             'index_pitch': (1.0 - angles_filtered['index_mcp']) * MAX_RAD,
             'index_knuckle': (1.0 - (0.7 * angles_filtered['index_pip'] + 0.3 * angles_filtered['index_dip'])) * MAX_RAD,
             'index_tip': (1.0 - (0.7 * angles_filtered['index_pip'] + 0.3 * angles_filtered['index_dip'])) * MAX_RAD,
-            
+
             'middle_pitch': (1.0 - angles_filtered['middle_mcp']) * MAX_RAD,
             'middle_knuckle': (1.0 - (0.7 * angles_filtered['middle_pip'] + 0.3 * angles_filtered['middle_dip'])) * MAX_RAD,
             'middle_tip': (1.0 - (0.7 * angles_filtered['middle_pip'] + 0.3 * angles_filtered['middle_dip'])) * MAX_RAD,
-            
+
             'ring_pitch': (1.0 - angles_filtered['ring_mcp']) * MAX_RAD,
             'ring_knuckle': (1.0 - (0.7 * angles_filtered['ring_pip'] + 0.3 * angles_filtered['ring_dip'])) * MAX_RAD,
             'ring_tip': (1.0 - (0.7 * angles_filtered['ring_pip'] + 0.3 * angles_filtered['ring_dip'])) * MAX_RAD,
@@ -210,18 +232,10 @@ while cap.isOpened():
             'thumb_tip': (1.0 - angles_filtered['thumb_ip']) * MAX_RAD,
         }
 
-        MAX_STEP = 0.15
-        smoothed_joint_angles = {}
-        for joint_name, target_val in target_joint_angles.items():
-            prev_val = prev_angles.get(joint_name, target_val)
-            delta = np.clip(target_val - prev_val, -MAX_STEP, MAX_STEP)
-            smoothed_joint_angles[joint_name] = prev_val + delta
-
-        prev_angles = smoothed_joint_angles.copy()
-        last_valid_joints = smoothed_joint_angles.copy()
-        cv2.putText(frame, "TRACKING ACTIVE", (20, 50), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 255, 0), 2)
+        last_valid_joints = target_joint_angles
+        cv2.putText(frame, "TRACKING ACTIVE", (20, 90), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 255, 0), 2)
     else:
-        cv2.putText(frame, "SEARCHING HAND...", (20, 50), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 0, 255), 2)
+        cv2.putText(frame, "SEARCHING HAND...", (20, 90), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 0, 255), 2)
 
     ros_node.publish_joints(last_valid_joints)
     rclpy.spin_once(ros_node, timeout_sec=0.001)
