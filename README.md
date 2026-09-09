@@ -46,8 +46,38 @@ pip install "numpy<2" mediapipe opencv-python
 wget -O hand_landmarker.task https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task
 ```
 
-You'll also need a working `dexhand_ws` ROS2 workspace with `dexhand_description`
-built and sourced (not included in this repo — see DexHand's own repo/instructions).
+### DexHand dependency
+
+This project drives an external URDF/simulation package, not included in this
+repo: **DexHand**, an open-source 3D-printable dexterous robotic hand.
+- Project homepage: https://www.dexhand.org
+- ROS2 packages: https://github.com/iotdesignshop/dexhand_ros2_meta
+- URDF/RViz2 package specifically: https://github.com/iotdesignshop/dexhand_description
+- **License:** DexHand is licensed under CC BY-NC-SA 4.0
+  (https://creativecommons.org/licenses/by-nc-sa/4.0/). This project uses the
+  unmodified DexHand URDF/description as a target model for a separate
+  vision-teleoperation pipeline; no DexHand design files are redistributed
+  in this repository.
+
+To set it up in a fresh `dexhand_ws` workspace:
+```bash
+mkdir -p ~/dexhand_ws/src
+cd ~/dexhand_ws/src
+git clone https://github.com/iotdesignshop/dexhand_description.git
+cd ~/dexhand_ws
+rosdep install -i --from-path src --rosdistro humble -y
+colcon build
+source install/setup.bash
+```
+
+Run `git remote -v` inside `~/dexhand_ws/src/dexhand_description` to confirm
+which exact fork/version you're using — DexHand has a V1 and a newer V2
+(`dexhandv2_description`) with different URDF layouts, and this project's
+joint name mapping (in `dexhand_teleop.py`) is written against whichever
+version was used during development. If you're not sure which one you have,
+check for `dexhand-right.xacro` (V1 naming) vs `dexhand_cobot_right.urdf`
+or `dexhand_right.urdf` (V2 naming) in the `urdf/` folder.
+
 
 ## How to run (every time)
 
