@@ -9,9 +9,9 @@ integration is planned for a later phase.
 ## Tech Stack
 
 - Python 3.10, isolated in a venv to avoid conflicts with system ROS2 packages
-- MediaPipe Tasks API (`HandLandmarker`) — not the deprecated `mp.solutions.hands`
+- MediaPipe Tasks API (`HandLandmarker`) 
 - OpenCV for webcam capture, drawing, display
-- NumPy (pinned `<2` — see Known Bugs)
+- NumPy (pinned `<2`)
 - ROS2 Humble (`rclpy`), publishing `sensor_msgs/JointState`
 - `robot_state_publisher` + RViz2 for visualization
 - DexHand open-source hand package (`dexhand_ws`, `dexhand_description`)
@@ -38,7 +38,7 @@ simple curl — mapping it like the other fingers looked visibly wrong.
 ## Setup (fresh machine / fresh clone)
 
 ```bash
-git clone <your-repo-url>
+git clone <https://github.com/EmnaGhorbel-elec/dexhand-teleop>
 cd robotarm
 python3 -m venv venv
 source venv/bin/activate
@@ -70,14 +70,6 @@ colcon build
 source install/setup.bash
 ```
 
-Run `git remote -v` inside `~/dexhand_ws/src/dexhand_description` to confirm
-which exact fork/version you're using — DexHand has a V1 and a newer V2
-(`dexhandv2_description`) with different URDF layouts, and this project's
-joint name mapping (in `dexhand_teleop.py`) is written against whichever
-version was used during development. If you're not sure which one you have,
-check for `dexhand-right.xacro` (V1 naming) vs `dexhand_cobot_right.urdf`
-or `dexhand_right.urdf` (V2 naming) in the `urdf/` folder.
-
 
 ## How to run (every time)
 
@@ -97,8 +89,7 @@ source ~/dexhand_ws/install/setup.bash
 python3 dexhand_teleop.py
 ```
 
-Do **not** use `ros2 launch dexhand_description display.launch.py` — see Known
-Bugs below for why.
+Do **not** use `ros2 launch dexhand_description display.launch.py` 
 
 On startup: follow the OPEN HAND / MAKE FIST / THUMB OUT / THUMB ACROSS PALM
 prompts (4 seconds each), then live tracking begins. Press `q` in the video
@@ -106,63 +97,14 @@ window to quit.
 
 **Sanity check if anything looks wrong:** `ros2 topic info /joint_states -v`
 should show exactly 1 publisher (`dexhand_teleop_node`). If it shows 2,
-something is launching an extra `joint_state_publisher` — see bug #6 below.
+something is launching an extra `joint_state_publisher`.
 
-## Known Bugs & Fixes
-
-1. **NumPy 1.x/2.x ABI clash** on `import mediapipe` — mediapipe pulled NumPy
-   2.x while system matplotlib was built against 1.x. Fixed by isolating in a
-   venv and pinning `numpy<2`.
-
-2. **`mp.solutions.hands` doesn't exist** — deprecated since March 2023;
-   current MediaPipe only exposes the Tasks API. Rewrote using `HandLandmarker`
-   with a downloaded `.task` model file.
-
-3. **"Input timestamp must be monotonically increasing"** — calibration and
-   the main loop used separate/reset timestamp counters. Fixed by using real
-   wall-clock `time.time()*1000` everywhere, with a `last_timestamp` guard.
-
-4. **`rclpy.spin_some` doesn't exist** — correct call is
-   `rclpy.spin_once(node, timeout_sec=...)`.
-
-5. **DIP joint stuck near max even when curled** — not a code bug, a MediaPipe
-   limitation: when a fingertip curls toward the camera, 2D projection
-   foreshortens and the landmark becomes unreliable at that angle. Documented,
-   not fully solved.
-
-6. **The big one: "glitching, closed to open in milliseconds."** Chased
-   through several rounds of increasingly complex software-side fixes
-   (confidence thresholds, calibration range floor, a slew-rate limiter, a
-   full rewrite to 3D coordinates) — none of which were the actual cause.
-   **Root cause**, found via `ros2 topic info /joint_states -v`: **two
-   publishers on `/joint_states`.** `ros2 launch dexhand_description
-   display.launch.py` internally starts a generic `joint_state_publisher`
-   node that publishes default/zero joint positions on a timer —
-   `gui:=false` only hides its slider window, it does not stop the node.
-   RViz rendered whichever publisher's message arrived last, alternating
-   between real tracked data and the default pose every few milliseconds.
-   **Fix:** stopped using `display.launch.py`; launch `robot_state_publisher`
-   and `rviz2` manually and separately so the script is the only publisher.
-
-7. **Thumb was inaccurate** — originally mapped from a single IP-flexion
-   angle copied onto three joints, with yaw/roll hardcoded to zero, so the
-   thumb could flex slightly but never actually oppose. Fixed per the
-   Pipeline section above.
 
 ## Current Limitations
 
 - Simulation only — no hardware yet
 - Currently a standalone script + venv, not a proper ROS2 package (no
   `package.xml` / `setup.py` / entry points)
-- DIP joint angle degrades when fingers curl toward the camera (monocular
-  self-occlusion, see bug #5)
 - Single RGB webcam only — no absolute depth, so this approach would not
   extend to full-arm position control without a depth camera
 
-## Roadmap
-
-- [ ] Package as a proper ROS2 package
-- [ ] Swap the RViz-only pipeline for a `ros2_control` hardware interface
-      once the 3D-printed hand is available
-- [ ] Re-evaluate whether the calibration range floor is still needed now
-      that the publisher-conflict bug (root cause of most instability) is fixed
